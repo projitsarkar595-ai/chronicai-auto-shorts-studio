@@ -156,6 +156,18 @@ header{position:sticky;top:0;z-index:12;height:auto;min-height:100px;padding:22p
 .switch{border:1px solid #ffffff12;cursor:pointer}
 .assistant{margin:24px auto}
 .assistant-heading{border-color:#ffffff0d}
+.youtube-channels{margin-top:18px;padding:16px;border:1px solid #ffffff0d;border-radius:11px;background:#ffffff04}
+.youtube-channel-select{display:grid;gap:8px;color:#c1c3cf;font-size:11px}
+.youtube-channel-select select{height:40px;border:1px solid #ffffff12;border-radius:9px;background:#0e1017;color:#e8eaf2;padding:0 10px}
+.youtube-channels>small{display:block;margin-top:8px;color:#9296a6;font-size:10px}
+.youtube-account-list{display:grid;gap:8px;margin-top:12px}
+.youtube-account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #ffffff0d}
+.youtube-account>span{font-size:11px}
+.youtube-account small{display:block;margin-top:4px;color:#9296a6;font-size:10px}
+.youtube-account button{height:32px;font-size:10px}
+.clip-youtube-destination{display:grid;gap:6px;margin:12px 0;color:#c1c3cf;font-size:10px}
+.clip-youtube-destination select{width:100%;height:36px;border:1px solid #ffffff12;border-radius:8px;background:#0e1017;color:#e8eaf2;padding:0 9px;font-size:10px}
+.clip-youtube-destination small{color:#9296a6;font-size:9px;line-height:1.5}
 .assistant-heading h2{font-size:16px}
 .assistant-heading p{font-size:10px}
 .assistant-messages{background:radial-gradient(ellipse at 50% 0%,#17182366,transparent 65%)}
@@ -168,6 +180,20 @@ header{position:sticky;top:0;z-index:12;height:auto;min-height:100px;padding:22p
 .assistant-input textarea{border-color:#ffffff14;border-radius:10px;background:#0c0e14;font-family:inherit}
 .assistant-privacy{font-size:9px}
 .assistant-error{border-color:#a7595345;border-radius:10px;background:#321f22;color:#f1a296;font-size:10px}
+.clip-caption-status{display:block;margin:7px 0;color:#f1a296;font-size:11px;line-height:1.45}
+.clip-caption-status.success{color:#72c99b}
+.clip-title-row{display:flex;align-items:flex-start;gap:8px;margin:8px 0}
+.clip-title-row h3{flex:1;margin:0}
+.edit-clip-title{border:0;background:transparent;color:#a78bfa;font-size:10px;cursor:pointer}
+.clip-title-editor{display:grid;grid-template-columns:1fr auto auto;gap:6px;margin:8px 0}
+.clip-title-editor input{min-width:0;height:34px;border:1px solid #ffffff14;border-radius:8px;background:#0e1017;color:#e8eaf2;padding:0 9px}
+.clip-title-editor button{height:34px;padding:0 9px;font-size:10px}
+.clip-description-editor{margin:8px 0}
+.clip-description-editor textarea{width:100%;min-height:90px;resize:vertical;border:1px solid #ffffff14;border-radius:8px;background:#0e1017;color:#e8eaf2;padding:9px;font:inherit;font-size:11px}
+.clip-description-editor>div{display:flex;align-items:center;gap:6px;margin-top:6px}
+.clip-description-editor small{margin-right:auto;color:#858b99;font-size:9px}
+.clip-description-editor button{height:32px;padding:0 9px;font-size:10px}
+.edit-clip-description{margin:-7px 0 9px;padding:0;border:0;background:transparent;color:#a78bfa;font-size:10px;cursor:pointer}
 
 @media(max-width:1100px){
   .shell{grid-template-columns:82px minmax(0,1fr)}
@@ -304,3 +330,18 @@ header{position:sticky;top:0;z-index:12;height:auto;min-height:100px;padding:22p
 .quota-ring>div{position:relative;z-index:1;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#b99cff;animation:quota-clock-pulse 1.2s ease-in-out infinite}
 @keyframes quota-ring-glow{0%,100%{filter:drop-shadow(0 0 0 #8068df00)}50%{filter:drop-shadow(0 0 7px #8068df88)}}
 @keyframes quota-clock-pulse{0%,100%{transform:scale(.94);opacity:.72}50%{transform:scale(1.08);opacity:1}}
+
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:20px}
+.auth-card{width:min(440px,100%);padding:32px;text-align:center;box-shadow:0 24px 80px #0005}
+.auth-card>.brand-mark{margin:0 auto 20px}
+.auth-card h1{margin:0 0 10px}
+.auth-card .muted{line-height:1.6}
+.google-login-button{display:flex;justify-content:center;min-height:44px;margin:22px auto 0}
+.auth-card .assistant-error{margin:18px 0 0;text-align:left}
+.media-download{display:inline-flex;flex-direction:column;align-items:flex-start}
+.media-download small{max-width:220px;color:#f1a296;font-size:10px;margin-top:5px}
+.media-error{display:grid;place-items:center;min-height:100px;padding:12px;background:#321f20;color:#f1a296;font-size:11px;text-align:center}
+@media(max-width:600px){
+  .auth-card{padding:24px}
+  .header-actions .sign-out-header{display:grid}
+}

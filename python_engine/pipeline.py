@@ -16,6 +16,7 @@ WHISPER_MODEL_URL = (
 )
 WHISPER_MODEL_SIZE = 147951465
 WHISPER_MODEL_SHA256 = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+SHORT_LENGTH_SECONDS = 15.0
 
 
 def ffmpeg_available():
@@ -72,7 +73,16 @@ def duration_seconds(path):
     try:
         return max(1.0, float(subprocess.check_output(command, text=True).strip()))
     except Exception:
-        return 30.0
+        return SHORT_LENGTH_SECONDS
+
+
+def build_clip_starts(total, length=SHORT_LENGTH_SECONDS, max_clips=12):
+    starts = []
+    cursor = 0.0
+    while cursor + length <= total and len(starts) < max_clips:
+        starts.append(cursor)
+        cursor += length
+    return starts or [0.0]
 
 
 def crop_filter(settings):
@@ -170,6 +180,29 @@ def ass_color(hex_color):
     return f"&H00{blue}{green}{red}".upper()
 
 
+def wrap_caption_text(text, max_chars=32):
+    words = str(text).split()
+    lines = []
+    current = ""
+    for word in words:
+        while len(word) > max_chars:
+            if current:
+                lines.append(current)
+                current = ""
+            lines.append(word[:max_chars])
+            word = word[max_chars:]
+        if not current:
+            current = word
+        elif len(current) + len(word) + 1 <= max_chars:
+            current += f" {word}"
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return "\n".join(lines)
+
+
 def write_clip_srt(segments, clip_start, clip_length, output_path):
     rows = []
     for segment in segments:
@@ -177,7 +210,7 @@ def write_clip_srt(segments, clip_start, clip_length, output_path):
         end = min(clip_start + clip_length, float(segment["end"]))
         if end <= start:
             continue
-        text = str(segment["text"]).replace("-->", "—>").strip()
+        text = wrap_caption_text(str(segment["text"]).replace("-->", "—>").strip())
         if text:
             rows.append((start - clip_start, end - clip_start, text))
     if not rows:
@@ -191,14 +224,15 @@ def write_clip_srt(segments, clip_start, clip_length, output_path):
 
 def subtitle_filter(srt_path, settings):
     subtitle_path = os.path.relpath(srt_path, os.getcwd()).replace("\\", "/").replace(":", r"\:")
-    font_size = min(80, max(24, int(settings.get("captionFontSize", 48))))
+    font_size = min(48, max(24, int(settings.get("captionFontSize", 36))))
     position = settings.get("captionPosition", "bottom")
     alignment = {"top": 8, "middle": 5, "bottom": 2}.get(position, 2)
     color = ass_color(settings.get("captionColor", "#FFFFFF"))
     style = (
         f"FontName=Arial,FontSize={font_size},PrimaryColour={color},"
         f"OutlineColour=&H00000000,BackColour=&H80000000,Bold=1,"
-        f"BorderStyle=1,Outline=3,Shadow=1,Alignment={alignment},MarginV=70"
+        f"BorderStyle=1,Outline=2,Shadow=0,Alignment={alignment},"
+        f"MarginL=110,MarginR=110,MarginV=90,WrapStyle=0"
     )
     return f",subtitles=filename='{subtitle_path}':force_style='{style}'"
 
@@ -206,9 +240,8 @@ def subtitle_filter(srt_path, settings):
 def make_clip(input_path, output_path, start, length, settings, transcript_segments):
     vf = crop_filter(settings)
     subtitle_path = str(Path(output_path).with_suffix(".srt"))
-    captions_enabled = settings.get("captionsEnabled", True)
-    has_captions = captions_enabled and write_clip_srt(transcript_segments, start, length, subtitle_path)
-    if has_captions:
+    has_captions = write_clip_srt(transcript_segments, start, length, subtitle_path)
+    if settings.get("captionsEnabled", True) and has_captions:
         vf += subtitle_filter(subtitle_path, settings)
     command = [
         "ffmpeg", "-y", "-ss", str(start), "-i", input_path,
@@ -221,31 +254,79 @@ def make_clip(input_path, output_path, start, length, settings, transcript_segme
     try:
         subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=True)
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "").strip().splitlines()
-        raise RuntimeError(f"Could not render clip: {detail[-1] if detail else 'FFmpeg returned an error.'}") from exc
-    finally:
         if os.path.exists(subtitle_path):
             os.unlink(subtitle_path)
+        detail = (exc.stderr or "").strip().splitlines()
+        raise RuntimeError(f"Could not render clip: {detail[-1] if detail else 'FFmpeg returned an error.'}") from exc
+    if not settings.get("youtubeCaptionsEnabled", True) and os.path.exists(subtitle_path):
+        os.unlink(subtitle_path)
 
 
-def gemini_captions(text, key):
+def fallback_clip_title(text, index=1):
+    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not normalized:
+        return f"Short {index}"
+    sentence = re.split(r"(?<=[.!?।])\s+", normalized, maxsplit=1)[0].strip(" .!?।")
+    title = sentence or normalized
+    if len(title) > 90:
+        shortened = title[:87].rsplit(" ", 1)[0].rstrip(" ,;:-")
+        title = f"{shortened or title[:87].rstrip()}..."
+    return title
+
+
+def fallback_clip_description(text):
+    normalized = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not normalized:
+        return ""
+    sentences = re.split(r"(?<=[.!?।])\s+", normalized)
+    description = " ".join(sentence.strip() for sentence in sentences[:3] if sentence.strip())
+    return description[:1000].rstrip()
+
+
+def clean_clip_title(value, fallback):
+    title = re.sub(r"\s+", " ", str(value or "")).strip(" \t\r\n\"'“”‘’")
+    if not title or re.fullmatch(r"(?:ai\s*)?(?:clip|short)(?:\s+\d+)?|untitled(?:\s+video)?", title, re.IGNORECASE):
+        return fallback
+    return title[:100]
+
+
+def groq_captions(text, key, model):
     if not key or not text:
         return None
-    endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + key
+    endpoint = "https://api.groq.com/openai/v1/chat/completions"
     prompt = (
-        "Create a concise YouTube Shorts title, description, caption, and 5 hashtags "
-        "from this transcript. Return JSON with title, description, caption, hashtags. "
+        "Create metadata for one YouTube Short using only this transcript. Write a specific, "
+        "engaging title under 80 characters in the same language as the transcript. Do not use "
+        "generic titles such as 'AI Clip' or 'AI Short', do not add hashtags to the title, and "
+        "do not invent facts. Also write a concise description, caption, and 5 relevant hashtags. "
+        "Return only JSON with title, description, caption, and hashtags. "
         "Transcript: " + text[:4000]
     )
-    body = json.dumps({"contents":[{"parts":[{"text":prompt}]}]}).encode()
-    request = urllib.request.Request(endpoint, data=body, headers={"Content-Type":"application/json"}, method="POST")
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.3,
+        "max_tokens": 700,
+        "response_format": {"type": "json_object"},
+    }).encode()
+    request = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        },
+        method="POST",
+    )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             data = json.loads(response.read().decode())
-            raw = data["candidates"][0]["content"]["parts"][0]["text"]
+            raw = data["choices"][0]["message"]["content"]
             start, end = raw.find("{"), raw.rfind("}")
-            return json.loads(raw[start:end+1]) if start >= 0 and end > start else None
-    except Exception:
+            result = json.loads(raw[start:end+1]) if start >= 0 and end > start else None
+            return result if isinstance(result, dict) else None
+    except (OSError, KeyError, IndexError, TypeError, ValueError):
+        print("WARNING: Groq metadata generation failed; using a transcript-based clip title.", file=sys.stderr)
         return None
 
 
@@ -254,7 +335,8 @@ def main():
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--gemini-key", default="")
+    parser.add_argument("--groq-key", default="")
+    parser.add_argument("--groq-model", default="llama-3.3-70b-versatile")
     parser.add_argument("--template-json", default="{}")
     parser.add_argument("--whisper-model", default="base")
     parser.add_argument("--model-dir", default="storage/models")
@@ -267,19 +349,13 @@ def main():
     os.makedirs(args.output, exist_ok=True)
     clips = []
     total = duration_seconds(args.input)
-    length = 30.0
-    starts = []
-    cursor = 0.0
-    while cursor + 5 < total and len(starts) < 12:
-        starts.append(cursor)
-        cursor += length
-    if not starts:
-        starts = [0.0]
+    length = SHORT_LENGTH_SECONDS
+    starts = build_clip_starts(total, length)
 
     if not ffmpeg_available():
         raise RuntimeError("FFmpeg is required to generate video clips.")
     transcript_segments = []
-    if template_settings.get("captionsEnabled", True):
+    if template_settings.get("captionsEnabled", True) or template_settings.get("youtubeCaptionsEnabled", True):
         transcript_segments = transcribe_with_whisper(
             args.input, args.output, args.job_id, args.model_dir, args.whisper_model
         )
@@ -293,15 +369,20 @@ def main():
                 item["text"] for item in transcript_segments
                 if item["end"] > start and item["start"] < start + actual
             )
-            ai = gemini_captions(transcript, args.gemini_key)
+            ai = groq_captions(transcript, args.groq_key, args.groq_model)
+            fallback_title = fallback_clip_title(transcript, index + 1)
+            fallback_description = fallback_clip_description(transcript)
             clips.append({
-                "title": (ai or {}).get("title", f"AI Short {index+1}"),
-                "description": (ai or {}).get("description", ""),
+                "title": clean_clip_title((ai or {}).get("title"), fallback_title),
+                "description": str((ai or {}).get("description") or fallback_description).strip()[:5000],
                 "caption": (ai or {}).get("caption", ""),
                 "hashtags": (ai or {}).get("hashtags", ["#shorts"]),
                 "transcript": transcript,
                 "duration": actual,
                 "path": os.path.relpath(output, os.getcwd()).replace("\\", "/"),
+                "captionPath": os.path.relpath(Path(output).with_suffix(".srt"), os.getcwd()).replace("\\", "/")
+                    if os.path.exists(Path(output).with_suffix(".srt")) else None,
+                "captionLanguage": template_settings.get("captionLanguage", "en"),
                 "templateSettings": template_settings,
             })
     print(json.dumps({"clips": clips}))

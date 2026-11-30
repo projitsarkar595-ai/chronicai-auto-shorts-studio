@@ -1,6 +1,5 @@
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 
@@ -11,13 +10,11 @@ def main():
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
-    if shutil.which("yt-dlp") is None:
-        print("yt-dlp is required for authorized source imports", file=sys.stderr)
-        sys.exit(2)
-
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
     command = [
-        "yt-dlp",
+        sys.executable,
+        "-m",
+        "yt_dlp",
         "--no-playlist",
         "--no-warnings",
         "--newline",
